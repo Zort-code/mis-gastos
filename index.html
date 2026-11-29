@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-sc3YybhyVGIVqz6T4ds6QfTO2QqgRkHOs44ZLlxsCJs=' 'sha256-oWT4Q2hkylGzXqlWVWNXpzJPwZJlMrD3OeRNtjggLn8=' 'sha256-Ha/fZOmen4MfLXYDbhrwEuwSdMQeD3o1DRKQB7rK2KM=' 'sha256-u8vVtAM+X//IeaGCQo0JOfcAeSK2M0UH6fw7BcSLnkw='; style-src 'self' 'sha256-xL4rLNZOhrlcxU61VgnxKrCS4l1/q9nmpsL6JayyCZw='; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; media-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-sc3YybhyVGIVqz6T4ds6QfTO2QqgRkHOs44ZLlxsCJs=' 'sha256-tyJzu3AXd/9EOICFVpAFbAT92c5KSsjhoXhmhQPvuMc=' 'sha256-Ha/fZOmen4MfLXYDbhrwEuwSdMQeD3o1DRKQB7rK2KM=' 'sha256-R/1hFlahbzGn4Hl7BcT0TIxjJhFVb7tBVU504/Q98ec='; style-src 'self' 'sha256-xL4rLNZOhrlcxU61VgnxKrCS4l1/q9nmpsL6JayyCZw='; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; media-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0b1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -267,7 +267,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
   'use strict';
 
   const CATEGORIES = ['Ingresos', 'Alimentación', 'Cafés y desayunos', 'Restaurantes', 'Transporte', 'Combustible',
-    'Vivienda', 'Suministros', 'Tecnología', 'Suscripciones', 'Compras', 'Devoluciones', 'Deudas', 'Seguros', 'Salud',
+    'Vehículos', 'Vivienda', 'Suministros', 'Tecnología', 'Suscripciones', 'Compras', 'Devoluciones', 'Deudas', 'Seguros', 'Salud',
     'Familia', 'Ocio', 'Ropa', 'Mascotas', 'Educación', 'Impuestos y tasas', 'Comisiones bancarias', 'Ahorro y reservas',
     'Transferencias', 'Efectivo', 'Otros'];
   const KINDS = ['income', 'expense', 'transfer', 'excluded'];
@@ -1503,7 +1503,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
 <script>/* Mis Gastos V2 · interfaz. Local-first: sin red, sin telemetría. */
 (function () {
   'use strict';
-  const APP_VERSION = '2.2.0';
+  const APP_VERSION = '2.2.1';
   const C = window.MGCore, S = window.MGSheets, X = window.MisGastosEncryptedBackup;
   const LEGACY_KEY = 'misgastos_rebuild_v1';           // datos V1 sin cifrar (solo migración)
   const STORE_KEY = LEGACY_KEY + '_encrypted';         // mismo contenedor que V1: la V2 abre los datos existentes
