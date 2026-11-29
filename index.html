@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-sc3YybhyVGIVqz6T4ds6QfTO2QqgRkHOs44ZLlxsCJs=' 'sha256-tyJzu3AXd/9EOICFVpAFbAT92c5KSsjhoXhmhQPvuMc=' 'sha256-Ha/fZOmen4MfLXYDbhrwEuwSdMQeD3o1DRKQB7rK2KM=' 'sha256-R/1hFlahbzGn4Hl7BcT0TIxjJhFVb7tBVU504/Q98ec='; style-src 'self' 'sha256-xL4rLNZOhrlcxU61VgnxKrCS4l1/q9nmpsL6JayyCZw='; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; media-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-sc3YybhyVGIVqz6T4ds6QfTO2QqgRkHOs44ZLlxsCJs=' 'sha256-7EdPBQEBrPcBGkQqhtC5UDMDfa/sS5z0N2rSaKS587E=' 'sha256-Ha/fZOmen4MfLXYDbhrwEuwSdMQeD3o1DRKQB7rK2KM=' 'sha256-jU/5lalcjn9rJDDo/M1I97wLa0HduhSbZVmqjjqKT3A='; style-src 'self' 'sha256-+xdrvsKH8Oy8bTl6+K71rGkatifdUoL1oHWh97J4V/U='; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; media-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0b1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -103,6 +103,8 @@ body:not(.locked) #gate{display:none}
 .row2.tight{margin:0}.mt{margin-top:8px}
 .modal{z-index:150}
 #toast{z-index:200}
+tr.st-review td{background:#2a2115}tr.st-review td:first-child{box-shadow:inset 3px 0 0 var(--amber)}
+td select{margin:0;padding:6px;font-size:14px}
 </style>
 <title>Mis Gastos</title>
 </head>
@@ -222,7 +224,7 @@ body:not(.locked) #gate{display:none}
   </details>
 
   <section class="card" id="secMovements" aria-labelledby="hMov">
-    <div class="sechead"><h2 id="hMov">Movimientos</h2><button class="btn sm primary" id="addMovement" type="button">+ Añadir</button></div>
+    <div class="sechead"><h2 id="hMov">Movimientos</h2><div class="hactions"><button class="btn sm hidden" id="reviewBtn" type="button">Revisar</button><button class="btn sm primary" id="addMovement" type="button">+ Añadir</button></div></div>
     <div id="movFilters" class="filters hidden">
       <input id="movSearch" type="search" placeholder="Buscar concepto, categoría o etiqueta" aria-label="Buscar">
       <div class="row3"><select id="movCycle" aria-label="Ciclo"></select><select id="movKind" aria-label="Tipo"></select><select id="movCat" aria-label="Categoría"></select></div>
@@ -1037,6 +1039,17 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     return t.replace(/\b\d[\d/.\-]*\b/g, '').replace(/[^a-z0-9 .&]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || '(sin concepto)';
   }
 
+  // Texto corto y estable para una regla a partir de un concepto bancario ("TJ-PEPCO XATIVA 241005" -> "pepco").
+  function ruleTextFor(desc) {
+    const words = merchantKey(desc).split(' ').filter(Boolean);
+    let out = '';
+    for (const w of words) { out = out ? out + ' ' + w : w; if (out.replace(/ /g, '').length >= 5) break; }
+    return out.slice(0, 60);
+  }
+  function needsReview(m) {
+    return m.status === 'possible' || (m.kind === 'expense' && m.category === 'Otros' && !m.categoryManual);
+  }
+
   function minBalanceInCycle(movements, cycle) {
     const end = cycle.end || cycle.estimatedEnd;
     const ms = movements.filter(m => typeof m.balanceAfter === 'number' && m.date >= cycle.start && m.date <= end);
@@ -1171,7 +1184,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     fingerprint, classifyDuplicates, classify, sortedRules,
     computeCycles, cycleForDate, cycleKeyOf, currentCycle, cycleProgress, cycleLabelForPayroll,
     summarize, budgetStatus, commitmentStatus, commitmentDueDate, availableMoney,
-    emptyData, normalizeData, parseCSV, exportCSV, csvCell, advisorReport, merchantKey, minBalanceInCycle, mergeConfig
+    emptyData, normalizeData, parseCSV, exportCSV, csvCell, advisorReport, merchantKey, minBalanceInCycle, mergeConfig, ruleTextFor, needsReview
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.MGCore;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
@@ -1503,7 +1516,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
 <script>/* Mis Gastos V2 · interfaz. Local-first: sin red, sin telemetría. */
 (function () {
   'use strict';
-  const APP_VERSION = '2.2.1';
+  const APP_VERSION = '2.3.0';
   const C = window.MGCore, S = window.MGSheets, X = window.MisGastosEncryptedBackup;
   const LEGACY_KEY = 'misgastos_rebuild_v1';           // datos V1 sin cifrar (solo migración)
   const STORE_KEY = LEGACY_KEY + '_encrypted';         // mismo contenedor que V1: la V2 abre los datos existentes
@@ -1762,8 +1775,10 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
   function buildImport() {
     const res = C.mappingIsUsable(imp.map) ? C.rowsToMovements(imp.rows, imp.headerIndex, imp.map) : { valid: [], errors: [] };
     const cls = C.classifyDuplicates(res.valid, data.movements).map(m => ({ ...m, ...C.classify(m, data.categoryRules, data.settings) }));
-    imp.items = cls; imp.errors = res.errors; imp.balance = C.detectBalance(res.valid);
+    imp.items = cls.map(m => ({ ...m, review: m.status !== 'duplicate' && C.needsReview(m), remember: true, ruleText: C.ruleTextFor(m.description) }));
+    imp.errors = res.errors; imp.balance = C.detectBalance(res.valid);
     imp.include = new Map(cls.map((m, i) => [i, m.status === 'new']));
+    imp.reviewOnly = imp.items.some(m => m.review);
     const cur = data.settings.bankBalance;
     imp.useBalance = !!imp.balance && imp.balance.confidence !== 'baja' && (!cur || imp.balance.date >= cur.date);
   }
@@ -1774,6 +1789,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     const prev = data.imports.find(i => i.sha256 === imp.sha);
     const n = s => imp.items.filter(m => m.status === s).length;
     const dates = imp.items.map(m => m.date).sort();
+    const nReview = imp.items.filter(m => m.review).length;
     const body = `
       <p class="small"><b>${esc(imp.name)}</b> · ${(imp.size / 1024).toFixed(1)} KB · formato ${esc(imp.format.toUpperCase())}</p>
       ${prev ? `<div class="alert warn">Este mismo archivo ya se importó el ${esc(fdate(prev.at.slice(0, 10)))}. Los movimientos repetidos aparecen como duplicados.</div>` : ''}
@@ -1790,8 +1806,10 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
       </div>
       <p class="small muted">${dates.length ? `Periodo: ${fdate(dates[0])} – ${fdate(dates[dates.length - 1])}. ` : ''}Marcados = se importarán. Los duplicados exactos y los posibles duplicados quedan sin marcar: revísalos.</p>
       ${imp.errors.length ? `<details><summary class="small neg">Ver filas con error (${imp.errors.length})</summary><div class="small">${imp.errors.slice(0, 50).map(e => `<div>Fila ${e.row}: ${esc(e.reasons.join(', '))} — <span class="muted">${esc(e.raw.join(' | ').slice(0, 120))}</span></div>`).join('')}</div></details>` : ''}
+      ${nReview ? `<div class="alert warn"><b>${nReview} movimientos para revisar</b> (sin categoría o posible duplicado). Elige la categoría aquí mismo; con «recordar», la próxima vez se clasificarán solos.</div>` : '<div class="alert ok">Todo clasificado automáticamente. No hay nada que revisar.</div>'}
+      <label class="check"><input type="checkbox" id="impReviewOnly" ${imp.reviewOnly ? 'checked' : ''}> Ver solo lo que hay que revisar</label>
       <div class="tablewrap"><table><thead><tr><th></th><th>Fecha</th><th>Concepto</th><th>Importe</th><th>Categoría</th></tr></thead><tbody>
-      ${imp.items.map((m, i) => `<tr class="st-${m.status}"><td><input type="checkbox" data-inc="${i}" ${imp.include.get(i) ? 'checked' : ''} aria-label="Importar fila"></td><td>${fdate(m.date)}</td><td>${esc(m.description)}${m.status !== 'new' ? `<br><span class="pill ${m.status === 'possible' ? 'warn' : ''}">${m.status === 'duplicate' ? 'duplicado' : 'posible duplicado'}</span> <span class="muted small">${esc(m.reason)}</span>` : ''}</td><td class="num ${m.amount < 0 ? 'neg' : 'pos'}">${euro(m.amount)}</td><td>${esc(m.category)}${m.kind !== 'expense' && m.kind !== 'income' ? ` <span class="pill">${esc(C.KIND_LABEL[m.kind])}</span>` : ''}${m.incomeType && m.incomeType !== 'otro' ? ` <span class="pill ok">${esc(C.INCOME_LABEL[m.incomeType])}</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Sin movimientos válidos con estas columnas.</td></tr>'}
+      ${imp.items.map((m, i) => (imp.reviewOnly && !m.review) ? '' : `<tr class="st-${m.status}${m.review ? ' st-review' : ''}"><td><input type="checkbox" data-inc="${i}" ${imp.include.get(i) ? 'checked' : ''} aria-label="Importar fila"></td><td>${fdate(m.date)}</td><td>${esc(m.description)}${m.status !== 'new' ? `<br><span class="pill ${m.status === 'possible' ? 'warn' : ''}">${m.status === 'duplicate' ? 'duplicado' : 'posible duplicado'}</span> <span class="muted small">${esc(m.reason)}</span>` : ''}</td><td class="num ${m.amount < 0 ? 'neg' : 'pos'}">${euro(m.amount)}</td><td>${m.review && m.kind === 'expense' ? `<select data-cat="${i}" aria-label="Categoría">${C.CATEGORIES.map(c => `<option ${c === m.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><label class="check small"><input type="checkbox" data-rem="${i}" ${m.remember ? 'checked' : ''}> recordar «${esc(m.ruleText)}»</label>` : `${esc(m.category)}${m.kind !== 'expense' && m.kind !== 'income' ? ` <span class="pill">${esc(C.KIND_LABEL[m.kind])}</span>` : ''}${m.incomeType && m.incomeType !== 'otro' ? ` <span class="pill ok">${esc(C.INCOME_LABEL[m.incomeType])}</span>` : ''}`}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nada que mostrar con este filtro.</td></tr>'}
       </tbody></table></div>
       ${imp.balance ? `<label class="check"><input type="checkbox" id="impUseBalance" ${imp.useBalance ? 'checked' : ''}> Usar como saldo confirmado: <b>&nbsp;${euro(imp.balance.amount)}</b>&nbsp;a ${fdate(imp.balance.date)} (fiabilidad ${esc(imp.balance.confidence)})</label>` : '<p class="small muted">El archivo no tiene columna de saldo: el saldo confirmado no cambia.</p>'}
       <label class="check"><input type="checkbox" id="impStore" ${imp.storeOriginal ? 'checked' : ''} ${imp.size > MAX_ORIGINAL ? 'disabled' : ''}> Guardar copia cifrada del archivo original en este dispositivo</label>`;
@@ -1804,6 +1822,13 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     mb.querySelectorAll('select[data-map]').forEach(s => s.addEventListener('change', () => { imp.map = { ...imp.map, [s.dataset.map]: Number(s.value) }; buildImport(); openImportModal(); }));
     $('impHeader').addEventListener('change', e => { const v = Math.max(1, Math.min(imp.rows.length, Number(e.target.value) || 1)) - 1; imp.headerIndex = v; imp.map = C.mapHeaders((imp.rows[v] || []).map(String)); buildImport(); openImportModal(); });
     mb.querySelectorAll('input[data-inc]').forEach(cb => cb.addEventListener('change', () => { imp.include.set(Number(cb.dataset.inc), cb.checked); $('impGo').textContent = `Importar ${[...imp.include.values()].filter(Boolean).length}`; }));
+    $('impReviewOnly').addEventListener('change', e => { imp.reviewOnly = e.target.checked; openImportModal(); });
+    mb.querySelectorAll('select[data-cat]').forEach(sel => sel.addEventListener('change', () => {
+      const i = Number(sel.dataset.cat), cat = sel.value, key = imp.items[i].ruleText;
+      // La elección se aplica a todas las filas del mismo comercio en este archivo.
+      imp.items.forEach((m, j) => { if (m.ruleText === key && m.kind === 'expense' && m.review) { m.category = cat; m.chosen = true; const o = mb.querySelector(`select[data-cat="${j}"]`); if (o) o.value = cat; } });
+    }));
+    mb.querySelectorAll('input[data-rem]').forEach(cb => cb.addEventListener('change', () => { const key = imp.items[Number(cb.dataset.rem)].ruleText; imp.items.forEach(m => { if (m.ruleText === key) m.remember = cb.checked; }); }));
     const ub = $('impUseBalance'); if (ub) ub.addEventListener('change', () => { imp.useBalance = ub.checked; });
     $('impStore').addEventListener('change', e => { imp.storeOriginal = e.target.checked; });
   }
@@ -1821,6 +1846,9 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
           incomeType: m.incomeType, valueDate: m.valueDate, balanceAfter: m.balanceAfter, account: m.account, source: 'import', importId, addedAt: now });
       }
       if (useBal) d.settings.bankBalance = { amount: current.balance.amount, date: current.balance.date, source: 'import', setAt: now };
+      const learned = new Map();
+      for (const m of current.items) if (m.chosen && m.remember && m.category !== 'Otros' && m.ruleText.length >= 3) learned.set(m.ruleText, m.category);
+      for (const [match, category] of learned) { d.categoryRules = d.categoryRules.filter(r => r.match !== match); d.categoryRules.push({ id: C.uid(), match, category, priority: 20 }); }
       d.imports.push({ id: importId, at: now, fileName: current.name, size: current.size, sha256: current.sha, rows: current.items.length + current.errors.length,
         added: chosen.length, skipped: current.items.length - chosen.length + current.errors.length, original: !!current.storeOriginal, format: current.format });
     }, `Importados ${chosen.length} movimientos.`);
@@ -2245,14 +2273,17 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
         $('movCycle').innerHTML = '<option value="">Todos los ciclos</option>' + cycles.slice().reverse().map(c => `<option value="${c.key}">${esc(C.monthLabel(c.key))}</option>`).join('');
         $('movCycle').dataset.count = String(cycles.length);
         $('movKind').innerHTML = '<option value="">Todos los tipos</option>' + C.KINDS.map(k => `<option value="${k}">${esc(C.KIND_LABEL[k])}</option>`).join('');
-        $('movCat').innerHTML = '<option value="">Todas las categorías</option>' + C.CATEGORIES.map(c => `<option>${esc(c)}</option>`).join('');
+        $('movCat').innerHTML = '<option value="">Todas las categorías</option><option value="__review">⚠︎ Por revisar (60 días)</option>' + C.CATEGORIES.map(c => `<option>${esc(c)}</option>`).join('');
       }
       const q = C.normText($('movSearch').value), cy = $('movCycle').value, k = $('movKind').value, cat = $('movCat').value;
-      list = list.filter(m => (!q || C.normText(m.description + ' ' + m.category + ' ' + (m.tags || []).join(' ') + ' ' + (m.note || '')).includes(q)) && (!cy || C.cycleKeyOf(m, cycles) === cy) && (!k || m.kind === k) && (!cat || m.category === cat));
+      if (cat === '__review') { const since = C.addDays(today(), -60); list = list.filter(m => m.date >= since && C.needsReview(m)); }
+      list = list.filter(m => (cat === '__review' || !cat || m.category === cat) && (!q || C.normText(m.description + ' ' + m.category + ' ' + (m.tags || []).join(' ') + ' ' + (m.note || '')).includes(q)) && (!cy || C.cycleKeyOf(m, cycles) === cy) && (!k || m.kind === k));
     }
     const shown = showAll ? list.slice(0, 1000) : list.slice(0, n);
     $('movements').innerHTML = shown.map(m => `<div class="item" data-act="medit" data-id="${esc(m.id)}" role="button" tabindex="0"><div><div class="t">${esc(m.description)}</div><small>${fdate(m.date)} · ${esc(m.category)}${m.kind === 'transfer' ? ' · transferencia' : m.kind === 'excluded' ? ' · fuera de presupuesto' : ''}${m.incomeType && m.incomeType !== 'otro' ? ' · ' + esc(C.INCOME_LABEL[m.incomeType]) : ''}${m.cycleOverride ? ' · ciclo ' + esc(C.monthLabel(m.cycleOverride)) : ''}${(m.tags || []).length ? ' · #' + m.tags.map(esc).join(' #') : ''}</small></div><div class="r"><b class="${m.amount < 0 ? 'neg' : 'pos'}">${signed(m.amount)}</b></div></div>`).join('') || '<p class="muted small">No hay movimientos.</p>';
     $('toggleAll').textContent = showAll ? 'Ver menos' : `Ver todos (${data.movements.length})`;
+    const since = C.addDays(today(), -60), pending = data.movements.filter(m => m.date >= since && C.needsReview(m)).length;
+    $('reviewBtn').classList.toggle('hidden', !pending); $('reviewBtn').textContent = `Revisar (${pending})`;
     if (showAll && list.length > 1000) $('movements').insertAdjacentHTML('beforeend', `<p class="small muted">Mostrando 1000 de ${list.length}. Usa los filtros.</p>`);
   }
 
@@ -2330,6 +2361,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     $('changePassword').addEventListener('click', changePassword);
     $('requestPersist').addEventListener('click', () => { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(renderSecurity); else renderSecurity(); });
     $('addMovement').addEventListener('click', () => openMovement(null));
+    $('reviewBtn').addEventListener('click', () => { showAll = true; renderMovements(cyclesNow()); $('movCat').value = '__review'; renderMovements(cyclesNow()); $('secMovements').scrollIntoView({ block: 'start' }); });
     $('toggleAll').addEventListener('click', () => { showAll = !showAll; render(); if (!showAll) $('secMovements').scrollIntoView({ block: 'start' }); });
     for (const id of ['movSearch', 'movCycle', 'movKind', 'movCat']) $(id).addEventListener(id === 'movSearch' ? 'input' : 'change', () => renderMovements(cyclesNow()));
     $('secData').addEventListener('toggle', () => { if ($('secData').open) { renderOriginals(); renderSecurity(); } });
