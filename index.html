@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-sc3YybhyVGIVqz6T4ds6QfTO2QqgRkHOs44ZLlxsCJs=' 'sha256-7EdPBQEBrPcBGkQqhtC5UDMDfa/sS5z0N2rSaKS587E=' 'sha256-Ha/fZOmen4MfLXYDbhrwEuwSdMQeD3o1DRKQB7rK2KM=' 'sha256-jU/5lalcjn9rJDDo/M1I97wLa0HduhSbZVmqjjqKT3A='; style-src 'self' 'sha256-+xdrvsKH8Oy8bTl6+K71rGkatifdUoL1oHWh97J4V/U='; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; media-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-sc3YybhyVGIVqz6T4ds6QfTO2QqgRkHOs44ZLlxsCJs=' 'sha256-S2nNnbY4xp4RZ+2Xt/JoRBC8PwKRR2SbO6HvinNDDgU=' 'sha256-Ha/fZOmen4MfLXYDbhrwEuwSdMQeD3o1DRKQB7rK2KM=' 'sha256-EyuE2Lyt8KrlwfpqsptRAz00eu/jFPNo6tXEmF7rs8w='; style-src 'self' 'sha256-+xdrvsKH8Oy8bTl6+K71rGkatifdUoL1oHWh97J4V/U='; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; media-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0b1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -275,7 +275,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
   const KINDS = ['income', 'expense', 'transfer', 'excluded'];
   const KIND_LABEL = { income: 'Ingreso', expense: 'Gasto', transfer: 'Transferencia', excluded: 'Fuera de presupuesto' };
   const INCOME_TYPES = ['nomina', 'extra', 'anticipo', 'otro'];
-  const INCOME_LABEL = { nomina: 'Nómina ordinaria', extra: 'Paga extra', anticipo: 'Anticipo', otro: 'Otro ingreso' };
+  const INCOME_LABEL = { nomina: 'Nómina ordinaria', extra: 'Paga extra', anticipo: 'Anticipo', otro: 'Ingreso puntual' };
 
   const DEFAULT_SETTINGS = Object.freeze({
     cycleMode: 'payroll',            // 'payroll' | 'calendar'
@@ -711,6 +711,27 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
   }
 
   /* ---------------- resúmenes ---------------- */
+  // La paga extra llega en un solo ingreso junto con la nómina de enero y la de julio
+  // (ciclos 01 y 07). La nómina de ese mes se toma igual a la nómina anterior; lo que
+  // se cobre de más es paga extra.
+  const PAYROLL_EXTRA_CYCLE_MONTHS = [1, 7];
+  function previousPayroll(m, movements) {
+    let prev = null;
+    for (const x of movements) {
+      if (x === m || x.kind !== 'income' || x.incomeType !== 'nomina' || !(x.date < m.date)) continue;
+      if (!prev || x.date > prev.date) prev = x;
+    }
+    return prev ? Number(prev.amount) || 0 : null;
+  }
+  function splitPayroll(m, movements, cycles) {
+    const a = Number(m.amount) || 0;
+    const key = cycleKeyOf(m, cycles) || '';
+    const month = Number(String(key).slice(5, 7));
+    if (a <= 0 || !PAYROLL_EXTRA_CYCLE_MONTHS.includes(month)) return { ordinary: a, extra: 0 };
+    const prev = previousPayroll(m, movements);
+    if (!prev || a <= prev) return { ordinary: a, extra: 0 };
+    return { ordinary: round2(prev), extra: round2(a - prev) };
+  }
   function summarize(movements, cycles, key) {
     const sel = movements.filter(m => cycleKeyOf(m, cycles) === key);
     const sum = { key, count: sel.length, incomeOrdinary: 0, incomeExtra: 0, incomeAdvance: 0, incomeOther: 0, income: 0,
@@ -719,7 +740,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
       const a = Number(m.amount) || 0;
       if (m.kind === 'income') {
         sum.income += a;
-        if (m.incomeType === 'nomina') sum.incomeOrdinary += a; else if (m.incomeType === 'extra') sum.incomeExtra += a;
+        if (m.incomeType === 'nomina') { const sp = splitPayroll(m, movements, cycles); sum.incomeOrdinary += sp.ordinary; sum.incomeExtra += sp.extra; } else if (m.incomeType === 'extra') sum.incomeExtra += a;
         else if (m.incomeType === 'anticipo') sum.incomeAdvance += a; else sum.incomeOther += a;
       } else if (m.kind === 'expense') {
         sum.expenses += -a; // devoluciones (positivas) restan gasto
@@ -1096,13 +1117,13 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     L.push('## Ciclos (ingresos, gastos y saldo mínimo)');
     const rows = cycles.slice(-7);
     if (rows.length) {
-      L.push('| Ciclo | Inicio | Fin | Nómina | Extra | Otros ingr. | Gastos | Transf. netas | Neto | Saldo mínimo (día del ciclo) |');
+      L.push('| Ciclo | Inicio | Fin | Nómina | Paga extra | Ingr. puntuales | Gastos | Transf. netas | Neto | Saldo mínimo (día del ciclo) |');
       L.push('|---|---|---|---|---|---|---|---|---|---|');
       for (const c of rows) {
         const sm = summarize(ms, cycles, c.key); const mb = minBalanceInCycle(ms, c);
         L.push(`| ${c.key} | ${c.start} | ${c.end || '(abierto)'} | ${eur(sm.incomeOrdinary)} | ${eur(sm.incomeExtra)} | ${eur(sm.incomeOther + sm.incomeAdvance)} | ${eur(sm.expenses)} | ${eur(sm.transfersIn - sm.transfersOut)} | ${eur(sm.net)} | ${mb ? `${eur(mb.amount)} el ${mb.date} (día ${mb.dayOfCycle})` : 's/d'} |`);
       }
-    } else L.push('Sin ciclos todavía.');
+    } else L.push('Sin ciclos todavía.'); L.push(''); L.push('Leyenda: «Nómina» es el ingreso fijo mensual. «Ingr. puntuales» son ingresos reales pero no recurrentes (transferencias puntuales, Bizums recibidos): cuentan como ingreso, pero no deben usarse para calcular la capacidad de ahorro mensual.');
     L.push('');
     const base = recent.length ? recent : (cur ? [cur] : []);
     if (base.length) {
@@ -1183,7 +1204,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     parseAmount, normDate, mapHeaders, mappingIsUsable, detectHeaderRow, rowsToMovements, detectBalance,
     fingerprint, classifyDuplicates, classify, sortedRules,
     computeCycles, cycleForDate, cycleKeyOf, currentCycle, cycleProgress, cycleLabelForPayroll,
-    summarize, budgetStatus, commitmentStatus, commitmentDueDate, availableMoney,
+    summarize, previousPayroll, splitPayroll, budgetStatus, commitmentStatus, commitmentDueDate, availableMoney,
     emptyData, normalizeData, parseCSV, exportCSV, csvCell, advisorReport, merchantKey, minBalanceInCycle, mergeConfig, ruleTextFor, needsReview
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.MGCore;
@@ -1516,7 +1537,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
 <script>/* Mis Gastos V2 · interfaz. Local-first: sin red, sin telemetría. */
 (function () {
   'use strict';
-  const APP_VERSION = '2.3.0';
+  const APP_VERSION = '2.3.3';
   const C = window.MGCore, S = window.MGSheets, X = window.MisGastosEncryptedBackup;
   const LEGACY_KEY = 'misgastos_rebuild_v1';           // datos V1 sin cifrar (solo migración)
   const STORE_KEY = LEGACY_KEY + '_encrypted';         // mismo contenedor que V1: la V2 abre los datos existentes
@@ -2111,7 +2132,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     const s = C.summarize(data.movements, cycles, cycle.key);
     const tile = (l, v, cls) => `<div class="tile"><span>${l}</span><strong class="${cls || ''}">${v}</strong></div>`;
     $('cycleTiles').innerHTML = tile('Nómina ordinaria', euro(s.incomeOrdinary), 'pos') + tile('Paga extra', euro(s.incomeExtra), 'pos') +
-      tile('Otros ingresos', euro(s.incomeOther + s.incomeAdvance), 'pos') + tile('Gastos', euro(s.expenses), 'neg') +
+      tile('Ingresos puntuales', euro(s.incomeOther + s.incomeAdvance), 'pos') + tile('Gastos', euro(s.expenses), 'neg') +
       tile('Neto (ingresos − gastos)', signed(s.net), s.net < 0 ? 'neg' : 'info') + tile('Transferencias netas', signed(C.round2(s.transfersIn - s.transfersOut)));
   }
 
