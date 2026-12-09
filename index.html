@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-sc3YybhyVGIVqz6T4ds6QfTO2QqgRkHOs44ZLlxsCJs=' 'sha256-S2nNnbY4xp4RZ+2Xt/JoRBC8PwKRR2SbO6HvinNDDgU=' 'sha256-Ha/fZOmen4MfLXYDbhrwEuwSdMQeD3o1DRKQB7rK2KM=' 'sha256-EyuE2Lyt8KrlwfpqsptRAz00eu/jFPNo6tXEmF7rs8w='; style-src 'self' 'sha256-+xdrvsKH8Oy8bTl6+K71rGkatifdUoL1oHWh97J4V/U='; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; media-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-sc3YybhyVGIVqz6T4ds6QfTO2QqgRkHOs44ZLlxsCJs=' 'sha256-pvyKp31yv7BqV7RokvPKTVfph/EV0aDkWQcQBuQ1ARw=' 'sha256-Ha/fZOmen4MfLXYDbhrwEuwSdMQeD3o1DRKQB7rK2KM=' 'sha256-go4Y45ZwhAMyk4jydcUFpRW8N+Pa5VL81hk+Z9+zV2w='; style-src 'self' 'sha256-m1Jnw2mYOBsiKXz5YZHVbbQFEoW/zPtpDdv/LbvBGtM='; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; media-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0b1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -80,6 +80,7 @@ label.check{display:flex;align-items:center;color:var(--text);font-size:14px;mar
 .pill.ok{color:var(--green);border-color:#2f6b55}.pill.warn{color:var(--amber);border-color:#80633a}.pill.bad{color:var(--red);border-color:#8a3c4b}
 .notice{border:1px solid #3a506c;background:#102138;border-radius:12px;padding:12px;margin-top:8px}
 .notice p{margin:6px 0}
+.planchecks{margin:4px 0}.ptable{margin:8px 0}.ptable th,.ptable td{padding:6px;border-bottom:1px solid var(--border);text-align:left}.ptable th{position:static}.tile small{display:block;margin-top:3px}.tile .pill{margin:4px 0 0}
 .filters{margin-bottom:6px}
 .settings label{margin-top:10px}
 .modal{display:none;position:fixed;inset:0;background:#000a;z-index:50;padding:calc(env(safe-area-inset-top) + 10px) 10px 10px;overflow-y:auto}
@@ -176,6 +177,11 @@ td select{margin:0;padding:6px;font-size:14px}
     <p class="small muted">Dinero apartado (fondo de emergencia, amortización, gastos previstos…). Si está en esta cuenta, se descuenta del disponible una sola vez.</p>
     <div id="reserves"></div>
   </section>
+
+  <details class="card" id="secPlan"><summary><h2>Meta a largo plazo</h2></summary>
+    <p class="small muted" id="planHead"></p>
+    <div id="plan"></div>
+  </details>
 
   <section class="card" id="secCategories" aria-labelledby="hCat"><h2 id="hCat">Gastos por categoría</h2><div id="categorySummary"></div></section>
 
@@ -823,7 +829,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
   function mergeConfig(data, cfg) {
     if (!cfg || cfg.type !== 'mis-gastos-config' || cfg.version !== 1) throw Error('No es un archivo de configuración de Mis Gastos.');
     const d = normalizeData(JSON.parse(JSON.stringify(data)));
-    const summary = { commitmentsAdded: 0, commitmentsReplaced: 0, rulesAdded: 0, rulesReplaced: 0, reservesAdded: 0, reservesKept: 0, budgets: 0, settings: [] };
+    const summary = { commitmentsAdded: 0, commitmentsReplaced: 0, rulesAdded: 0, rulesReplaced: 0, reservesAdded: 0, reservesKept: 0, budgets: 0, settings: [], plan: false };
     const byName = (arr, name) => arr.findIndex(x => normText(x.name) === normText(name));
     for (const c of (cfg.commitments || []).slice(0, 200)) {
       if (!c || typeof c.name !== 'string') continue;
@@ -843,6 +849,19 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
       if (i >= 0) { d.categoryRules[i] = rec; summary.rulesReplaced++; } else { d.categoryRules.push(rec); summary.rulesAdded++; }
     }
     if (cfg.budgets && typeof cfg.budgets === 'object') for (const [k, v] of Object.entries(cfg.budgets)) if (CATEGORIES.includes(k) && Number(v) >= 0) { d.budgets[k] = Number(v); summary.budgets++; }
+    if (cfg.plan && typeof cfg.plan === 'object' && !Array.isArray(cfg.plan)) {
+      const old = d.plan || emptyPlan(), np = cfg.plan, P = { ...old, ...np };
+      for (const k of ['honda', 'mortgage', 'child', 'consumerDebt']) if (np[k] && typeof np[k] === 'object') P[k] = { ...old[k], ...np[k] };
+      if (np.car && old.car && np.car.asOf === old.car.asOf && Number(np.car.principal) === old.car.principal) P.car = { ...np.car, amortizations: old.car.amortizations };
+      if (Array.isArray(np.checks)) P.checks = np.checks.map(c => { const label = typeof c === 'string' ? c : c && c.label; const o = old.checks.find(x => x.label === label); return { id: o ? o.id : uid(), label, done: o ? o.done : !!(c && c.done) }; });
+      const idOf = (arr, name) => { const i = typeof name === 'string' ? byName(arr, name) : -1; return i >= 0 ? arr[i].id : null; };
+      if (Array.isArray(np.debtCommitmentNames)) { const ids = np.debtCommitmentNames.map(n => idOf(d.commitments, n)).filter(Boolean); if (ids.length) { P.debtCommitmentIds = ids; P.debtAuto = false; } }
+      if (np.emergencyReserveName) P.emergencyReserveId = idOf(d.reserves, np.emergencyReserveName) || old.emergencyReserveId;
+      if (np.child && np.child.commitmentName) P.child.commitmentId = idOf(d.commitments, np.child.commitmentName) || old.child.commitmentId;
+      if (np.honda && np.honda.reserveName) P.honda.reserveId = idOf(d.reserves, np.honda.reserveName) || old.honda.reserveId;
+      P.lastReview = old.lastReview;
+      d.plan = normalizePlan(P); summary.plan = true;
+    }
     if (cfg.settings && typeof cfg.settings === 'object') for (const k of ['payrollPattern', 'payrollMinAmount', 'payrollWindowStartDay']) if (k in cfg.settings) { d.settings[k] = cfg.settings[k]; summary.settings.push(k); }
     return { data: normalizeData(d), summary };
   }
@@ -904,7 +923,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
 
   function emptyData() {
     return { schema: 2, movements: [], goals: [], reserves: [], commitments: [], categoryRules: [],
-      budgets: {}, settings: { ...DEFAULT_SETTINGS }, imports: [], profile: { risk: '', dependents: '', emergencyMonths: 0, investMonthly: 0, investNote: '', notes: '' } };
+      budgets: {}, settings: { ...DEFAULT_SETTINGS }, imports: [], profile: { risk: '', dependents: '', emergencyMonths: 0, investMonthly: 0, investNote: '', notes: '' }, plan: emptyPlan() };
   }
 
   // Acepta datos V1 ({movements, goals, categoryRules, budgets}) y V2. Lanza Error si la estructura es inválida.
@@ -1000,6 +1019,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
         size: Number(i.size) || 0, sha256: String(i.sha256 || '').slice(0, 64), rows: Number(i.rows) || 0, added: Number(i.added) || 0,
         skipped: Number(i.skipped) || 0, original: !!i.original, format: String(i.format || '').slice(0, 20) }));
     }
+    out.plan = normalizePlan(input.plan);
     return out;
   }
 
@@ -1189,6 +1209,20 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     const b = Object.entries(d.budgets);
     if (b.length) for (const [k, v] of b) L.push(`- Presupuesto: ${k} · ${eur(v)}/ciclo`); else L.push('- Sin presupuestos.');
     L.push('');
+    const ps = planStatus(d, today);
+    if (ps.enabled) {
+      L.push('## Meta a largo plazo');
+      if (ps.goal) L.push(`- Meta: ${ps.goal.month} (faltan ${ps.goal.monthsLeft} meses)`);
+      L.push(`- Fase actual: ${ps.current}. ${ps.phases[ps.current].label}`);
+      for (const f of ps.phases) L.push(`  - Fase: ${f.label}: ${f.done ? 'hecha' : 'pendiente'}${f.checks && f.checks.length ? ' (' + f.checks.map(c => (c.done ? '[x] ' : '[ ] ') + c.label).join('; ') + ')' : ''}`);
+      for (const k of ps.kpis) L.push(`- ${k.label}: ${k.value === null ? 'sin datos' : k.value + ' ' + k.unit} · objetivo ${k.target}${k.detail ? ' · ' + k.detail : ''}`);
+      if (ps.car) { const c = ps.car; L.push(`- ${c.name}: capital ${eur(c.balance)}${c.estimated ? ' (estimado)' : ''} · ${c.ratePct} % · cuota ${eur(c.payment)}${c.base.ok ? ` · termina ${c.base.endMonth} · intereses pendientes ${eur(c.base.interest)}` : ''}${c.extraMonthly ? ` · extra ${eur(c.extraMonthly)}/mes` : ''}`); }
+      if (ps.honda) { const h = ps.honda; L.push(`- Moto en leasing: decisión ${h.decisionMonth || 'sin fecha'} · cuota ${h.payment ? eur(h.payment) : 'sin dato'} · residual ${h.residual ? eur(h.residual) : 'sin dato'}${h.reserve ? ' · reserva ' + eur(h.reserve.saved) : ''}`); }
+      if (ps.child) L.push(`- Inversión infantil: toca ${ps.child.expected === null ? '0 €' : eur(ps.child.expected)}/mes · compromiso ${ps.child.commitment ? eur(ps.child.commitment.amount) : 'sin vincular'}`);
+      if (ps.mortgage && (ps.mortgage.payment || ps.mortgage.status)) L.push(`- Hipoteca: ${eur(ps.mortgage.payment)}/mes · ${ps.mortgage.status || 'sin estado'}`);
+      if (ps.missing.length) L.push(`- Datos que faltan: ${ps.missing.join(' ')}`);
+      L.push('');
+    }
     L.push('## Calidad de los datos');
     const otros = ms.filter(m => m.kind === 'expense' && m.category === 'Otros');
     L.push(`- Gastos sin categoría («Otros»): ${otros.length} de ${ms.filter(m => m.kind === 'expense').length}.`);
@@ -1198,6 +1232,182 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     return L.join('\n') + '\n';
   }
 
+  /* ---------------- Meta a largo plazo (plan) ---------------- */
+  // Plan por fases que avanzan por hechos comprobables, no por fechas. Sin especular: si falta un dato, se dice cuál.
+  const DEBT_HINT = /(cuota|prestamo|leasing|hipoteca|financ|cetelem|visa|plazos|klarna|sequra|aplazame|frakmenta|santander consumer|moto|coche|ordenador)/;
+  function monthDiff(a, b) { const [y1, m1] = a.split('-').map(Number), [y2, m2] = b.split('-').map(Number); return (y2 - y1) * 12 + (m2 - m1); }
+  function emptyPlan() {
+    return { enabled: false, goalMonth: '', childName: '', debtCommitmentIds: [], debtAuto: true,
+      consumerDebt: { amount: null, date: '' }, emergencyReserveId: null, monthlySpend: 0,
+      car: null, honda: { payment: 0, residual: 0, decisionMonth: '', reserveId: null }, mortgage: { payment: 0, status: '' },
+      child: { commitmentId: null, schedule: [], balance: null, balanceDate: '' }, checks: [], lastReview: '' };
+  }
+  function normalizePlan(p) {
+    const out = emptyPlan();
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return out;
+    const num = (v, min, max) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, round2(n))) : 0; };
+    const mk = v => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : '';
+    const id = v => typeof v === 'string' && v ? v.slice(0, 80) : null;
+    out.enabled = p.enabled === true;
+    out.goalMonth = mk(p.goalMonth);
+    out.childName = typeof p.childName === 'string' ? p.childName.trim().slice(0, 60) : '';
+    out.debtCommitmentIds = Array.isArray(p.debtCommitmentIds) ? p.debtCommitmentIds.filter(x => typeof x === 'string').map(x => x.slice(0, 80)).slice(0, 100) : [];
+    out.debtAuto = p.debtAuto !== false;
+    if (p.consumerDebt && typeof p.consumerDebt === 'object') {
+      const a = p.consumerDebt.amount;
+      out.consumerDebt = { amount: a === null || a === '' || a === undefined || !Number.isFinite(Number(a)) ? null : num(a, 0, 1e7), date: normDate(p.consumerDebt.date) || '' };
+    }
+    out.emergencyReserveId = id(p.emergencyReserveId);
+    out.monthlySpend = num(p.monthlySpend, 0, 1e6);
+    const c = p.car;
+    if (c && typeof c === 'object' && Number(c.principal) >= 0 && Number(c.payment) > 0 && normDate(c.asOf)) {
+      out.car = { name: typeof c.name === 'string' && c.name.trim() ? c.name.trim().slice(0, 60) : 'Préstamo del coche',
+        principal: num(c.principal, 0, 1e7), ratePct: num(c.ratePct, 0, 50), payment: num(c.payment, 0, 1e6), asOf: normDate(c.asOf),
+        extraMonthly: num(c.extraMonthly, 0, 1e6),
+        amortizations: Array.isArray(c.amortizations) ? c.amortizations.filter(a => a && normDate(a.date) && Number(a.amount) > 0).slice(0, 200).map(a => ({ date: normDate(a.date), amount: num(a.amount, 0, 1e7) })).sort((a, b) => a.date.localeCompare(b.date)) : [] };
+    }
+    if (p.honda && typeof p.honda === 'object') out.honda = { payment: num(p.honda.payment, 0, 1e6), residual: num(p.honda.residual, 0, 1e7), decisionMonth: mk(p.honda.decisionMonth), reserveId: id(p.honda.reserveId) };
+    if (p.mortgage && typeof p.mortgage === 'object') out.mortgage = { payment: num(p.mortgage.payment, 0, 1e6), status: ['pendiente', 'se mantiene', 'eliminada'].includes(p.mortgage.status) ? p.mortgage.status : '' };
+    if (p.child && typeof p.child === 'object') {
+      const b = p.child.balance;
+      out.child = { commitmentId: id(p.child.commitmentId),
+        schedule: Array.isArray(p.child.schedule) ? p.child.schedule.filter(s => s && mk(s.from) && Number(s.monthly) >= 0).slice(0, 20).map(s => ({ from: s.from, monthly: num(s.monthly, 0, 1e6) })).sort((a, b) => a.from.localeCompare(b.from)) : [],
+        balance: b === null || b === '' || b === undefined || !Number.isFinite(Number(b)) ? null : num(b, 0, 1e8), balanceDate: normDate(p.child.balanceDate) || '' };
+    }
+    out.checks = Array.isArray(p.checks) ? p.checks.filter(x => x && typeof x.label === 'string' && x.label.trim()).slice(0, 20).map(x => ({ id: String(x.id || uid()).slice(0, 80), label: x.label.trim().slice(0, 120), done: x.done === true })) : [];
+    out.lastReview = mk(p.lastReview);
+    return out;
+  }
+
+  // Préstamo francés. Cada mes: interés sobre el capital y se paga cuota + extra. Las amortizaciones puntuales reducen plazo.
+  // Devuelve meses restantes, mes de fin e intereses pendientes desde `fromMonth` (el primer pago es el mes siguiente).
+  function loanProjection(car, fromMonth, extraMonthly, startBalance) {
+    const r = car.ratePct / 100 / 12;
+    let bal = startBalance, months = 0, interest = 0, m = fromMonth;
+    const pay = car.payment + (Number(extraMonthly) || 0);
+    if (bal <= 0) return { ok: true, months: 0, endMonth: fromMonth, interest: 0 };
+    if (bal * r >= pay) return { ok: false, error: 'La cuota no cubre ni los intereses.' };
+    while (bal > 0.005 && months < 600) {
+      m = monthKeyAdd(m, 1); months++;
+      const i = bal * r; interest += i; bal = bal + i - pay;
+      for (const a of car.amortizations || []) if (a.date.slice(0, 7) === m && a.date > car.asOf) bal -= a.amount;
+    }
+    if (bal < 0) interest += 0; // último pago parcial: los intereses ya están contados
+    return { ok: true, months, endMonth: m, interest: round2(interest) };
+  }
+  // Capital estimado en `month`: parte del dato del banco (asOf) y aplica cuotas y amortizaciones registradas.
+  function loanBalanceAt(car, month) {
+    const r = car.ratePct / 100 / 12; let bal = car.principal, m = car.asOf.slice(0, 7);
+    const amortIn = mm => (car.amortizations || []).filter(a => a.date.slice(0, 7) === mm && a.date > car.asOf).reduce((s, a) => s + a.amount, 0);
+    bal -= amortIn(m);
+    while (m < month && bal > 0) { m = monthKeyAdd(m, 1); bal = bal + bal * r - car.payment - amortIn(m); }
+    return round2(Math.max(0, bal));
+  }
+  function scheduleAmount(schedule, month) { let v = null; for (const s of schedule || []) if (s.from <= month) v = s.monthly; return v; }
+  function contributionsUntil(schedule, fromMonth, toMonth) {
+    const out = []; let m = fromMonth;
+    while (m <= toMonth && out.length < 1200) { out.push(scheduleAmount(schedule, m) || 0); m = monthKeyAdd(m, 1); }
+    return out;
+  }
+  function futureValue(start, contribs, annualPct) {
+    const g = Math.pow(1 + annualPct / 100, 1 / 12); let b = start || 0;
+    for (const c of contribs) b = b * g + c;
+    return round2(b);
+  }
+
+  function debtCommitments(d) {
+    const p = d.plan || emptyPlan();
+    const active = (d.commitments || []).filter(c => c.active !== false && !c.date);
+    if (p.debtCommitmentIds.length || !p.debtAuto) return { list: active.filter(c => p.debtCommitmentIds.includes(c.id)), auto: false };
+    return { list: active.filter(c => DEBT_HINT.test(normText(c.name))), auto: true };
+  }
+
+  function planStatus(data, today) {
+    const d = data.plan ? data : normalizeData(data);
+    const p = d.plan || emptyPlan();
+    const month = today.slice(0, 7), year = Number(today.slice(0, 4));
+    const missing = [];
+    const cycles = computeCycles(d.movements, d.settings, today);
+    const closed = cycles.filter(c => c.end && c.end < today);
+    const last3 = closed.slice(-3);
+    // Nómina ordinaria de referencia: la del último ciclo cerrado con nómina.
+    let payroll = 0;
+    for (const c of closed.slice().reverse()) { const s = summarize(d.movements, cycles, c.key); if (s.incomeOrdinary > 0) { payroll = s.incomeOrdinary; break; } }
+    // Gasto mensual: el que indiques, o la media de los últimos 3 ciclos cerrados.
+    let spend = p.monthlySpend, spendSource = 'manual';
+    if (!spend && last3.length) { spend = round2(last3.reduce((a, c) => a + summarize(d.movements, cycles, c.key).expenses, 0) / last3.length); spendSource = `media de ${last3.length} ciclo${last3.length > 1 ? 's' : ''} cerrado${last3.length > 1 ? 's' : ''}`; }
+    if (!spend) missing.push('Gasto mensual: importa extractos o indícalo en el plan.');
+    // 1. Cuotas sobre la nómina
+    const dc = debtCommitments(d);
+    const debtSum = round2(dc.list.reduce((a, c) => a + Math.abs(Number(c.amount) || 0), 0));
+    const pctTarget = year >= 2035 ? 20 : year >= 2029 ? 35 : null;
+    const kCuotas = { id: 'cuotas', label: 'Nómina que se va en cuotas', value: payroll ? Math.round(debtSum / payroll * 100) : null, unit: '%', detail: payroll ? `${debtSum.toFixed(2)} € de ${payroll.toFixed(2)} €${dc.auto ? ' · cuotas detectadas por nombre, revísalas' : ''}` : 'falta una nómina en un ciclo cerrado',
+      target: pctTarget ? `< ${pctTarget} %` : '< 35 % en 2029', ok: payroll ? (pctTarget ? debtSum / payroll * 100 < pctTarget : null) : null };
+    if (!payroll) missing.push('Nómina: no hay ningún ciclo cerrado con nómina detectada.');
+    // 2. Saldo mínimo del último ciclo cerrado
+    const lc = closed[closed.length - 1]; const mb = lc ? minBalanceInCycle(d.movements, lc) : null;
+    const minTarget = year >= 2029 ? spend : 0;
+    const kMin = { id: 'minimo', label: 'Saldo más bajo del último ciclo', value: mb ? mb.amount : null, unit: '€', detail: mb ? `${lc.key}, día ${mb.dayOfCycle}` : 'sin saldos en el extracto',
+      target: year >= 2029 ? '> 1 mes de gastos' : '> 0 €', ok: mb ? (year >= 2029 ? (spend ? mb.amount > minTarget : null) : mb.amount > 0) : null };
+    // 3. Meses de colchón
+    const er = d.reserves.find(r => r.id === p.emergencyReserveId) || d.reserves.find(r => /emergencia|colchon/.test(normText(r.name)));
+    const months = er && spend ? Math.round(er.saved / spend * 10) / 10 : null;
+    if (!er) missing.push('Reserva del fondo de emergencia: créala en «Reservas y objetivos».');
+    const kCol = { id: 'colchon', label: 'Meses de colchón', value: months, unit: 'meses', detail: er ? `${er.name}: ${er.saved.toFixed(2)} €` : 'sin reserva de emergencia', target: '3 meses, después 6', ok: months === null ? null : months >= 3 };
+    // 4. Deuda de consumo
+    const cd = p.consumerDebt;
+    if (cd.amount === null) missing.push('Deuda de consumo pendiente (tarjetas, préstamos personales, pagos a plazos): indícala en el plan.');
+    const kDeuda = { id: 'deuda', label: 'Deuda de consumo', value: cd.amount, unit: '€', detail: cd.amount === null ? 'sin indicar' : (cd.date ? `dato del ${cd.date}` : ''), target: '0 €', ok: cd.amount === null ? null : cd.amount === 0 };
+    // Préstamo principal (coche)
+    let car = null;
+    if (p.car) {
+      const bal = loanBalanceAt(p.car, month);
+      const base = loanProjection(p.car, month, 0, bal), withExtra = p.car.extraMonthly ? loanProjection(p.car, month, p.car.extraMonthly, bal) : null;
+      const sims = [100, 200, 356].map(e => ({ extra: e, ...loanProjection(p.car, month, e, bal) }));
+      car = { name: p.car.name, balance: bal, base, withExtra, sims, estimated: p.car.asOf.slice(0, 7) !== month, asOf: p.car.asOf, ratePct: p.car.ratePct, payment: p.car.payment, extraMonthly: p.car.extraMonthly };
+    } else missing.push('Préstamo principal: capital pendiente, interés y cuota.');
+    // Honda / leasing con decisión
+    const h = p.honda; let honda = null;
+    if (h.decisionMonth || h.payment || h.residual) {
+      const left = h.decisionMonth ? monthDiff(month, h.decisionMonth) : null;
+      const hr = d.reserves.find(r => r.id === h.reserveId);
+      const saved = hr ? hr.saved : 0;
+      honda = { decisionMonth: h.decisionMonth, monthsLeft: left, payment: h.payment, residual: h.residual, reserve: hr ? { name: hr.name, saved, monthly: hr.monthly } : null,
+        needMonthly: h.residual && left > 0 ? round2(Math.max(0, h.residual - saved) / left) : null };
+      if (!h.residual) missing.push('Valor residual del leasing de la moto (lo pone el contrato para el final del periodo).');
+      if (!h.payment) missing.push('Cuota mensual del leasing de la moto.');
+    }
+    // Fondo infantil
+    let child = null;
+    if (p.child.schedule.length) {
+      const expected = scheduleAmount(p.child.schedule, month);
+      const cm = d.commitments.find(c => c.id === p.child.commitmentId) || d.commitments.find(c => /hija|hijo|infantil/.test(normText(c.name)));
+      const goal = p.goalMonth || null;
+      let proj = null;
+      if (goal) {
+        const contribs = contributionsUntil(p.child.schedule, month, goal);
+        const start = p.child.balance || 0;
+        proj = { goal, contributed: round2(contribs.reduce((a, b) => a + b, 0) + start), scenarios: [0, 2, 4].map(pct => ({ pct, value: futureValue(start, contribs, pct) })), balanceKnown: p.child.balance !== null };
+      }
+      if (p.child.balance === null) missing.push(`Saldo actual de la inversión${p.childName ? ' de ' + p.childName : ''}.`);
+      child = { expected, commitment: cm ? { name: cm.name, amount: cm.amount, active: cm.active !== false } : null, mismatch: cm && expected !== null && Math.abs(cm.amount - expected) > 0.5, proj };
+    }
+    // Fases
+    const carDone = p.car ? car.balance <= 0 : false;
+    const phases = [
+      { id: 'limpiar', label: 'Limpiar deudas de consumo', cond: 'Deuda de consumo = 0 €', done: cd.amount === 0, known: cd.amount !== null },
+      { id: 'estabilizar', label: 'Estabilizar', cond: p.checks.length ? p.checks.map(c => c.label).join(' · ') : 'Sin tareas definidas', done: p.checks.length ? p.checks.every(c => c.done) : true, known: true, checks: p.checks },
+      { id: 'colchon', label: 'Colchón de 3 meses', cond: 'Fondo de emergencia ≥ 3 meses de gasto', done: months !== null && months >= 3, known: months !== null },
+      { id: 'amortizar', label: p.car ? `Amortizar: ${p.car.name}` : 'Amortizar el préstamo principal', cond: 'Todo lo que sobre, a amortizar reduciendo plazo', done: carDone, known: !!p.car },
+      { id: 'invertir', label: 'Próximo coche al contado, colchón de 6 meses e inversión propia', cond: 'La cuota que termina pasa a ahorro e inversión', done: carDone && months !== null && months >= 6, known: !!p.car && months !== null }
+    ];
+    const current = phases.findIndex(f => !f.done);
+    const goal = p.goalMonth ? { month: p.goalMonth, monthsLeft: monthDiff(month, p.goalMonth) } : null;
+    const reviewDue = today.slice(5, 7) === '01' && p.lastReview < `${year}-01`;
+    return { enabled: p.enabled, goal, childName: p.childName, kpis: [kCuotas, kMin, kCol, kDeuda], phases, current: current < 0 ? phases.length - 1 : current,
+      car, honda, child, mortgage: p.mortgage, spend, spendSource, debt: { list: dc.list.map(c => ({ id: c.id, name: c.name, amount: c.amount })), auto: dc.auto, sum: debtSum }, missing, reviewDue, lastReview: p.lastReview };
+  }
+
   root.MGCore = {
     CATEGORIES, KINDS, KIND_LABEL, INCOME_TYPES, INCOME_LABEL, DEFAULT_SETTINGS, BUILTIN_RULES,
     normText, round2, cents, addDays, diffDays, monthKeyAdd, monthLabel, todayISO, uid,
@@ -1205,7 +1415,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     fingerprint, classifyDuplicates, classify, sortedRules,
     computeCycles, cycleForDate, cycleKeyOf, currentCycle, cycleProgress, cycleLabelForPayroll,
     summarize, previousPayroll, splitPayroll, budgetStatus, commitmentStatus, commitmentDueDate, availableMoney,
-    emptyData, normalizeData, parseCSV, exportCSV, csvCell, advisorReport, merchantKey, minBalanceInCycle, mergeConfig, ruleTextFor, needsReview
+    emptyData, normalizeData, normalizePlan, emptyPlan, planStatus, loanProjection, loanBalanceAt, futureValue, contributionsUntil, monthDiff, parseCSV, exportCSV, csvCell, advisorReport, merchantKey, minBalanceInCycle, mergeConfig, ruleTextFor, needsReview
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.MGCore;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
@@ -1537,7 +1747,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
 <script>/* Mis Gastos V2 · interfaz. Local-first: sin red, sin telemetría. */
 (function () {
   'use strict';
-  const APP_VERSION = '2.3.3';
+  const APP_VERSION = '2.4.0';
   const C = window.MGCore, S = window.MGSheets, X = window.MisGastosEncryptedBackup;
   const LEGACY_KEY = 'misgastos_rebuild_v1';           // datos V1 sin cifrar (solo migración)
   const STORE_KEY = LEGACY_KEY + '_encrypted';         // mismo contenedor que V1: la V2 abre los datos existentes
@@ -2101,6 +2311,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     renderImports();
     renderSettings();
     renderProfile();
+    renderPlan();
     renderMovements(cycles);
     $('headerCycle').textContent = cur ? `Ciclo actual: ${C.monthLabel(cur.key)}` : '';
     $('footer').textContent = `Mis Gastos ${APP_VERSION} · ${data.movements.length} movimientos · datos cifrados solo en este dispositivo`;
@@ -2250,7 +2461,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
       const body = `${cfg.note ? `<p class="small muted">${esc(String(cfg.note).slice(0, 300))}</p>` : ''}
         <ul class="small">${li('Compromisos nuevos', s.commitmentsAdded)}${li('Compromisos actualizados (mismo nombre)', s.commitmentsReplaced)}
         ${li('Reglas nuevas', s.rulesAdded)}${li('Reglas actualizadas', s.rulesReplaced)}${li('Reservas nuevas (0 € apartados)', s.reservesAdded)}
-        ${li('Reservas que ya existían y no se tocan', s.reservesKept)}${li('Presupuestos', s.budgets)}${s.settings.length ? `<li>Ajustes de nómina actualizados</li>` : ''}</ul>
+        ${li('Reservas que ya existían y no se tocan', s.reservesKept)}${li('Presupuestos', s.budgets)}${s.settings.length ? `<li>Ajustes de nómina actualizados</li>` : ''}${s.plan ? '<li>Plan a largo plazo: <b>actualizado</b></li>' : ''}</ul>
         <p class="small">No se modifican movimientos, saldo ni importaciones.</p>
         <label class="check"><input type="checkbox" id="cfgReapply" checked> Reaplicar reglas a los movimientos no editados a mano</label>`;
       openModal('Importar configuración', body, [
@@ -2264,6 +2475,158 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
           if (ok) { closeModal(); budgetEditing = false; delete $('budgetEditor').dataset.ready; $('settingsForm').dataset.ready = ''; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
         } }]);
     } catch (e) { alert('No se pudo importar la configuración: ' + e.message); }
+  }
+
+  /* ---------- meta a largo plazo ---------- */
+  const pct = n => (n === null || n === undefined) ? '—' : String(n).replace('.', ',');
+  const okPill = (ok, v) => ok === true ? '<span class="pill ok">en objetivo</span>' : ok === false ? '<span class="pill warn">fuera de objetivo</span>' : v === null || v === undefined ? '<span class="pill">sin datos</span>' : '<span class="pill">en seguimiento</span>';
+  const ym = k => k ? C.monthLabel(k) : '—';
+  function yearsMonths(n) { if (n === null || n === undefined) return ''; if (n <= 0) return 'cumplido el plazo'; const y = Math.floor(n / 12), m = n % 12; return [y ? `${y} año${y > 1 ? 's' : ''}` : '', m ? `${m} mes${m > 1 ? 'es' : ''}` : ''].filter(Boolean).join(' y '); }
+
+  function renderPlan() {
+    const el = $('plan'); if (!el) return;
+    const st = C.planStatus(data, today());
+    if (!st.enabled) {
+      $('planHead').textContent = 'Sin plan configurado.';
+      el.innerHTML = `<p class="small muted">Importa el archivo de configuración del plan (Datos, copias y seguridad → Importar configuración) o configúralo a mano.</p>`;
+      return;
+    }
+    const cur = st.phases[st.current];
+    $('planHead').textContent = `${st.goal ? `Meta: ${ym(st.goal.month)}${st.childName ? ` (${st.childName} cumple 18)` : ''} · faltan ${yearsMonths(st.goal.monthsLeft)}. ` : ''}Fase ${st.current}: ${cur.label}.`;
+    const val = k => k.value === null ? '—' : k.unit === '€' ? euro(k.value) : k.unit === '%' ? `${k.value} %` : `${pct(k.value)} ${k.unit}`;
+    let h = '';
+    if (st.reviewDue) h += `<div class="alert warn">Toca la revisión de enero: genera el informe, compara los 4 indicadores con el año pasado y marca la revisión como hecha.</div>`;
+    h += `<h3>Indicadores</h3><div class="tiles">${st.kpis.map(k => `<div class="tile"><span>${esc(k.label)}</span><strong>${esc(val(k))}</strong><small class="muted">Objetivo: ${esc(k.target)}</small><div>${okPill(k.ok, k.value)}</div><small class="muted">${esc(k.detail)}</small></div>`).join('')}</div>`;
+    h += `<h3>Fases</h3>`;
+    st.phases.forEach((f, i) => {
+      const tag = f.done ? '<span class="pill ok">hecha</span>' : i === st.current ? '<span class="pill warn">actual</span>' : !f.known ? '<span class="pill">faltan datos</span>' : '<span class="pill">pendiente</span>';
+      h += `<div class="item"><div><div class="t">${i}. ${esc(f.label)} ${tag}</div><small>${esc(f.cond)}</small>`;
+      if (f.checks && f.checks.length) h += `<div class="planchecks">${f.checks.map(c => `<label class="check"><input type="checkbox" data-act="pcheck" data-id="${esc(c.id)}" ${c.done ? 'checked' : ''}> ${esc(c.label)}</label>`).join('')}</div>`;
+      h += `</div></div>`;
+    });
+    if (st.car) {
+      const c = st.car, b = c.base;
+      h += `<h3>${esc(c.name)}</h3><div class="lines">
+        <div class="line"><span>Capital pendiente${c.estimated ? ' (estimado desde el dato del ' + fdate(c.asOf) + ')' : ''}</span><b>${euro(c.balance)}</b></div>
+        <div class="line"><span>Cuota · interés</span><b>${euro(c.payment)} · ${pct(c.ratePct)} %</b></div>
+        <div class="line"><span>Sin amortizar: termina</span><b>${b.ok ? `${ym(b.endMonth)} (${b.months} meses)` : esc(b.error)}</b></div>
+        <div class="line"><span>Intereses que quedan por pagar</span><b>${b.ok ? euro(b.interest) : '—'}</b></div>
+        ${c.withExtra && c.withExtra.ok ? `<div class="line"><span>Con tu extra de ${euro(c.extraMonthly)}/mes: termina</span><b>${ym(c.withExtra.endMonth)} · ahorras ${euro(b.interest - c.withExtra.interest)}</b></div>` : ''}</div>
+        <table class="ptable"><thead><tr><th>Extra al mes</th><th>Termina</th><th>Ahorro en intereses</th></tr></thead><tbody>
+        ${c.sims.filter(s => s.ok).map(s => `<tr><td>${euro(s.extra)}</td><td>${ym(s.endMonth)}</td><td>${b.ok ? euro(b.interest - s.interest) : '—'}</td></tr>`).join('')}</tbody></table>
+        <p class="small muted">Supone que cada amortización reduce plazo. Antes de amortizar, pide por escrito la comisión por amortización anticipada.</p>
+        <div class="row2"><button class="btn sm" data-act="pamort" type="button">Registrar amortización</button><button class="btn sm" data-act="pcapital" type="button">Actualizar capital</button></div>`;
+    }
+    if (st.honda) {
+      const x = st.honda;
+      h += `<h3>Moto (leasing)</h3><div class="lines">
+        <div class="line"><span>Decisión: devolver, pagar o refinanciar</span><b>${x.decisionMonth ? `${ym(x.decisionMonth)}${x.monthsLeft > 0 ? ` (en ${yearsMonths(x.monthsLeft)})` : ''}` : 'falta la fecha'}</b></div>
+        <div class="line"><span>Cuota</span><b>${x.payment ? euro(x.payment) : 'falta el dato'}</b></div>
+        <div class="line"><span>Valor residual</span><b>${x.residual ? euro(x.residual) : 'falta el dato'}</b></div>
+        <div class="line"><span>Reserva</span><b>${x.reserve ? `${esc(x.reserve.name)}: ${euro(x.reserve.saved)}` : 'sin vincular'}</b></div>
+        <div class="line"><span>Para pagarla al contado, aparta al mes</span><b>${x.needMonthly !== null ? euro(x.needMonthly) : '—'}</b></div></div>
+        <p class="small muted">Regla del plan: al llegar la decisión, devolver o pagar. No refinanciar.</p>
+        ${x.residual && !x.reserve ? '<button class="btn sm" data-act="phonda" type="button">Crear reserva para la moto</button>' : ''}`;
+    }
+    if (st.child) {
+      const x = st.child, pr = x.proj;
+      h += `<h3>Inversión${st.childName ? ' de ' + esc(st.childName) : ''}</h3><div class="lines">
+        <div class="line"><span>Aportación que toca este mes</span><b>${x.expected !== null ? euro(x.expected) : 'aún no empieza'}</b></div>
+        <div class="line"><span>Compromiso en la app</span><b>${x.commitment ? `${esc(x.commitment.name)}: ${euro(x.commitment.amount)}` : 'sin vincular'}</b></div></div>
+        ${x.mismatch ? `<div class="alert warn">El compromiso no coincide con la aportación del plan para este mes: edítalo a ${euro(x.expected)}.</div>` : ''}
+        ${pr ? `<table class="ptable"><thead><tr><th>Rentabilidad anual</th><th>Saldo en ${ym(pr.goal)}</th></tr></thead><tbody>${pr.scenarios.map(s => `<tr><td>${s.pct} %${s.pct === 0 ? ' (solo lo aportado)' : ''}</td><td>${euro(s.value)}</td></tr>`).join('')}</tbody></table>
+        <p class="small muted">Son escenarios, no una predicción: puede haber años con caídas del 20 % o más. Lo único seguro es lo que aportas.${pr.balanceKnown ? '' : ' No incluye lo que ya hay invertido: falta ese dato.'}</p>` : ''}`;
+    }
+    if (st.mortgage && (st.mortgage.payment || st.mortgage.status)) h += `<h3>Hipoteca</h3><div class="lines"><div class="line"><span>${euro(st.mortgage.payment)}/mes</span><b>${esc(st.mortgage.status || 'sin estado')}</b></div></div><p class="small muted">Se sigue contando como gasto hasta que se resuelva. Si desaparece, esa cuota pasa a amortizar el préstamo principal.</p>`;
+    h += `<div class="notice small"><p><b>Regla de las cuotas:</b> una cuota que termina no se convierte en dinero libre. El mismo día de la nómina, ese importe pasa a la fase actual del plan.</p></div>`;
+    if (st.missing.length) h += `<h3>Datos que faltan</h3><ul class="small">${st.missing.map(m => `<li>${esc(m)}</li>`).join('')}</ul>`;
+    h += `<p class="small muted">Gasto mensual usado: ${st.spend ? euro(st.spend) + ' (' + esc(st.spendSource) + ')' : '—'}. Última revisión anual: ${st.lastReview ? ym(st.lastReview) : 'ninguna'}.</p>
+      <div class="row2"><button class="btn sm" data-act="preview" type="button">Revisión anual hecha</button><button class="btn sm" data-act="pedit" type="button">Editar plan</button></div>`;
+    el.innerHTML = h;
+  }
+
+  function planAmount(id, allowEmpty) { const v = $(id).value.trim(); if (v === '') return allowEmpty ? null : 0; const n = C.parseAmount(v); return n === null || n < 0 ? NaN : n; }
+  function openPlanEdit() {
+    const p = data.plan || {}; const car = p.car || {}; const h = p.honda || {}; const mo = p.mortgage || {}; const ch = p.child || {};
+    const num = v => v === null || v === undefined || v === 0 ? '' : esc(String(v).replace('.', ','));
+    const dc = C.planStatus(data, today()).debt;
+    const debtIds = new Set(dc.list.map(c => c.id));
+    const opts = (arr, sel) => `<option value="">— Ninguna —</option>${arr.map(x => `<option value="${esc(x.id)}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}`;
+    const body = `
+      <label class="check"><input type="checkbox" id="plOn" ${p.enabled ? 'checked' : ''}> Plan activo</label>
+      <div class="row2 tight"><label>Mes de la meta<input id="plGoal" type="month" value="${esc(p.goalMonth || '')}"></label><label>Nombre (fondo infantil)<input id="plChild" maxlength="60" value="${esc(p.childName || '')}"></label></div>
+      <h3>Indicadores</h3>
+      <div class="row2 tight"><label>Deuda de consumo pendiente (€)<input id="plDebt" inputmode="decimal" value="${p.consumerDebt && p.consumerDebt.amount !== null ? esc(String(p.consumerDebt.amount).replace('.', ',')) : ''}" placeholder="vacío = sin indicar"></label><label>Gasto mensual (€, vacío = automático)<input id="plSpend" inputmode="decimal" value="${num(p.monthlySpend)}"></label></div>
+      <label>Reserva del fondo de emergencia<select id="plEmerg">${opts(data.reserves, p.emergencyReserveId)}</select></label>
+      <p class="small">Compromisos que son cuotas de deuda${dc.auto ? ' (marcados por nombre: revísalos)' : ''}:</p>
+      <div class="planchecks">${data.commitments.filter(c => !c.date).map(c => `<label class="check"><input type="checkbox" class="plDebtC" value="${esc(c.id)}" ${debtIds.has(c.id) ? 'checked' : ''}> ${esc(c.name)} · ${euro(c.amount)}</label>`).join('') || '<span class="muted small">Sin compromisos mensuales.</span>'}</div>
+      <h3>Préstamo principal</h3>
+      <div class="row2 tight"><label>Nombre<input id="plCarName" maxlength="60" value="${esc(car.name || 'Préstamo del coche')}"></label><label>Capital pendiente (€)<input id="plCarP" inputmode="decimal" value="${num(car.principal)}"></label></div>
+      <div class="row2 tight"><label>Interés anual (%)<input id="plCarR" inputmode="decimal" value="${num(car.ratePct)}"></label><label>Cuota (€)<input id="plCarC" inputmode="decimal" value="${num(car.payment)}"></label></div>
+      <div class="row2 tight"><label>Fecha del dato<input id="plCarD" type="date" value="${esc(car.asOf || today())}"></label><label>Extra al mes que amortizas (€)<input id="plCarX" inputmode="decimal" value="${num(car.extraMonthly)}"></label></div>
+      <h3>Moto en leasing</h3>
+      <div class="row2 tight"><label>Cuota (€)<input id="plHC" inputmode="decimal" value="${num(h.payment)}"></label><label>Valor residual (€)<input id="plHR" inputmode="decimal" value="${num(h.residual)}"></label></div>
+      <div class="row2 tight"><label>Mes de la decisión<input id="plHD" type="month" value="${esc(h.decisionMonth || '')}"></label><label>Reserva vinculada<select id="plHRes">${opts(data.reserves, h.reserveId)}</select></label></div>
+      <h3>Hipoteca</h3>
+      <div class="row2 tight"><label>Cuota (€)<input id="plMC" inputmode="decimal" value="${num(mo.payment)}"></label><label>Estado<select id="plMS">${['', 'pendiente', 'se mantiene', 'eliminada'].map(s => `<option value="${s}" ${mo.status === s ? 'selected' : ''}>${s || '—'}</option>`).join('')}</select></label></div>
+      <h3>Fondo infantil</h3>
+      <label>Compromiso de la aportación<select id="plChC">${opts(data.commitments, ch.commitmentId)}</select></label>
+      <label>Calendario (una línea por tramo: AAAA-MM importe)<textarea id="plChS" rows="2">${esc((ch.schedule || []).map(s => `${s.from} ${String(s.monthly).replace('.', ',')}`).join('\n'))}</textarea></label>
+      <div class="row2 tight"><label>Saldo invertido hoy (€)<input id="plChB" inputmode="decimal" value="${ch.balance !== null && ch.balance !== undefined ? esc(String(ch.balance).replace('.', ',')) : ''}" placeholder="vacío = sin indicar"></label><span></span></div>
+      <h3>Tareas de la fase «Estabilizar»</h3>
+      <label>Una por línea<textarea id="plChecks" rows="3">${esc((p.checks || []).map(c => c.label).join('\n'))}</textarea></label>`;
+    openModal('Editar plan', body, [{ label: 'Cancelar', action: closeModal }, { label: 'Guardar', primary: true, action: () => {
+      const f = { debt: planAmount('plDebt', true), spend: planAmount('plSpend'), carP: planAmount('plCarP'), carR: planAmount('plCarR'), carC: planAmount('plCarC'), carX: planAmount('plCarX'),
+        hC: planAmount('plHC'), hR: planAmount('plHR'), mC: planAmount('plMC'), chB: planAmount('plChB', true) };
+      if (Object.values(f).some(v => Number.isNaN(v))) { alert('Revisa los importes: deben ser números ≥ 0.'); return; }
+      const sched = [];
+      for (const line of $('plChS').value.split('\n').map(s => s.trim()).filter(Boolean)) {
+        const m = line.match(/^(\d{4}-\d{2})\s+([\d.,]+)$/); const a = m && C.parseAmount(m[2]);
+        if (!m || a === null) { alert('Calendario: usa líneas como «2028-01 100».'); return; }
+        sched.push({ from: m[1], monthly: a });
+      }
+      if (f.carP && !(f.carC > 0)) { alert('Indica la cuota del préstamo.'); return; }
+      commit(d => {
+        const old = d.plan || {}; const oldChecks = old.checks || [];
+        d.plan = { ...old, enabled: $('plOn').checked, goalMonth: $('plGoal').value, childName: $('plChild').value,
+          consumerDebt: { amount: f.debt, date: f.debt === (old.consumerDebt || {}).amount ? (old.consumerDebt || {}).date : today() }, monthlySpend: f.spend, emergencyReserveId: $('plEmerg').value || null,
+          debtCommitmentIds: [...document.querySelectorAll('.plDebtC:checked')].map(x => x.value), debtAuto: false,
+          car: f.carP ? { name: $('plCarName').value, principal: f.carP, ratePct: f.carR, payment: f.carC, asOf: $('plCarD').value, extraMonthly: f.carX, amortizations: old.car && old.car.asOf === $('plCarD').value && old.car.principal === f.carP ? old.car.amortizations : [] } : null,
+          honda: { payment: f.hC, residual: f.hR, decisionMonth: $('plHD').value, reserveId: $('plHRes').value || null },
+          mortgage: { payment: f.mC, status: $('plMS').value },
+          child: { commitmentId: $('plChC').value || null, schedule: sched, balance: f.chB, balanceDate: f.chB === null ? '' : today() },
+          checks: $('plChecks').value.split('\n').map(s => s.trim()).filter(Boolean).map(label => { const o = oldChecks.find(c => c.label === label); return { id: o ? o.id : C.uid(), label, done: o ? o.done : false }; }) };
+      }, 'Plan guardado.').then(ok => ok && closeModal());
+    } }]);
+  }
+
+  function planAction(act, id) {
+    if (act === 'pedit') return openPlanEdit();
+    if (act === 'pcheck') return commit(d => { const c = (d.plan.checks || []).find(x => x.id === id); if (!c) return false; c.done = !c.done; }, 'Fase actualizada.');
+    if (act === 'preview') return commit(d => { d.plan.lastReview = today().slice(0, 7); }, 'Revisión anual registrada.');
+    if (act === 'phonda') {
+      const st = C.planStatus(data, today()).honda; if (!st) return;
+      return commit(d => { const r = { id: C.uid(), name: 'Moto: valor residual', saved: 0, target: st.residual, monthly: st.needMonthly || 0, inAccount: false }; d.reserves.push(r); d.plan.honda.reserveId = r.id; }, 'Reserva creada. Desmárcala de «otra cuenta» si el dinero se queda en esta.');
+    }
+    if (act === 'pamort') {
+      openModal('Registrar amortización', `<p class="small muted">Dinero que has pagado de más al préstamo para reducir plazo.</p>
+        <div class="row2 tight"><label>Importe (€)<input id="paA" inputmode="decimal"></label><label>Fecha<input id="paD" type="date" value="${today()}"></label></div>`, [
+        { label: 'Cancelar', action: closeModal }, { label: 'Guardar', primary: true, action: () => {
+          const a = C.parseAmount($('paA').value), dt = C.normDate($('paD').value);
+          if (!(a > 0) || !dt) { alert('Revisa el importe y la fecha.'); return; }
+          if (dt <= data.plan.car.asOf) { alert('La fecha debe ser posterior al dato del capital (' + fdate(data.plan.car.asOf) + ').'); return; }
+          commit(d => { d.plan.car.amortizations.push({ date: dt, amount: a }); }, 'Amortización registrada.').then(ok => ok && closeModal());
+        } }]);
+    }
+    if (act === 'pcapital') {
+      openModal('Actualizar capital pendiente', `<p class="small muted">Pon el capital que indica el banco. Sustituye a la estimación y a las amortizaciones anteriores.</p>
+        <div class="row2 tight"><label>Capital (€)<input id="pcA" inputmode="decimal"></label><label>Fecha del dato<input id="pcD" type="date" value="${today()}"></label></div>`, [
+        { label: 'Cancelar', action: closeModal }, { label: 'Guardar', primary: true, action: () => {
+          const a = C.parseAmount($('pcA').value), dt = C.normDate($('pcD').value);
+          if (a === null || a < 0 || !dt) { alert('Revisa el importe y la fecha.'); return; }
+          commit(d => { d.plan.car.principal = a; d.plan.car.asOf = dt; d.plan.car.amortizations = []; }, 'Capital actualizado.').then(ok => ok && closeModal());
+        } }]);
+    }
   }
 
   function exportAdvisorReport() {
@@ -2390,6 +2753,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=globalThis.MisGast
     document.addEventListener('click', e => {
       const el = e.target.closest('[data-act]'); if (!el || !unlocked) return;
       const id = el.dataset.id, act = el.dataset.act;
+      if (act[0] === 'p') planAction(act, id);
       if (act === 'medit') { const m = data.movements.find(x => x.id === id); if (m) openMovement(m); }
       if (act === 'cedit') openCommitment(data.commitments.find(x => x.id === id));
       if (act === 'cpaid') togglePaid(id, el.dataset.cycle);
